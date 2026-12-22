@@ -1,5 +1,21 @@
+using UnityEngine;
+
 namespace RuriKit.Tests.PlayMode
 {
+    public class PoolActivationProbe : MonoBehaviour
+    {
+        public int EnableCount { get; private set; }
+        public Transform ParentOnEnable { get; private set; }
+        public Vector3 PositionOnEnable { get; private set; }
+
+        private void OnEnable()
+        {
+            EnableCount++;
+            ParentOnEnable = transform.parent;
+            PositionOnEnable = transform.position;
+        }
+    }
+
     /// <summary>
     ///     用于验证泛型单例生命周期的独立测试管理器。
     /// </summary>

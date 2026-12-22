@@ -266,10 +266,10 @@ namespace RuriKit
 
         private void InitializeTimeMarkers()
         {
-            _lastRealSecond = Mathf.FloorToInt(Time.unscaledTime);
-            _lastRealMinute = Mathf.FloorToInt(Time.unscaledTime / 60f);
-            _lastScaledSecond = Mathf.FloorToInt(Time.time);
-            _lastScaledMinute = Mathf.FloorToInt(Time.time / 60f);
+            _lastRealSecond = (int)Time.unscaledTimeAsDouble;
+            _lastRealMinute = _lastRealSecond / 60;
+            _lastScaledSecond = (int)Time.timeAsDouble;
+            _lastScaledMinute = _lastScaledSecond / 60;
         }
 
         private void AddManagedTimer(TimerHandle timer)
@@ -417,16 +417,14 @@ namespace RuriKit
 
         private void DetectTimeJumps()
         {
-            float realNow = Time.unscaledTime;
-            int currentRealSecond = Mathf.FloorToInt(realNow);
-            int currentRealMinute = Mathf.FloorToInt(realNow / 60f);
+            int currentRealSecond = (int)Time.unscaledTimeAsDouble;
+            int currentRealMinute = currentRealSecond / 60;
 
             InvokeElapsedEvents(currentRealSecond, ref _lastRealSecond, OnRealSecondChanged);
             InvokeElapsedEvents(currentRealMinute, ref _lastRealMinute, OnRealMinuteChanged);
 
-            float scaledNow = Time.time;
-            int currentScaledSecond = Mathf.FloorToInt(scaledNow);
-            int currentScaledMinute = Mathf.FloorToInt(scaledNow / 60f);
+            int currentScaledSecond = (int)Time.timeAsDouble;
+            int currentScaledMinute = currentScaledSecond / 60;
 
             InvokeElapsedEvents(currentScaledSecond, ref _lastScaledSecond, OnSecondChanged);
             InvokeElapsedEvents(currentScaledMinute, ref _lastScaledMinute, OnMinuteChanged);

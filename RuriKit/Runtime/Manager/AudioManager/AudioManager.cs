@@ -31,7 +31,7 @@ namespace RuriKit
         private readonly List<AudioHandle> _activeHandles = new(32);
         private readonly List<AudioHandle> _pendingHandles = new(8);
         private readonly Stack<AudioSource> _sourcePool = new(POOL_CAPACITY);
-        private readonly Dictionary<AudioSource, AudioGainFilter> _gainFilters = new(POOL_CAPACITY * 2);
+        private readonly Dictionary<AudioSource, (GameObject owner, AudioGainFilter filter)> _sourceStates = new(POOL_CAPACITY * 2);
         private AudioMixerGroup _bgmGroup;
         private float _bgmVolume = 1f;
         private int _handleIterationDepth;
@@ -367,7 +367,9 @@ namespace RuriKit
         {
             if (!CanControl(handle)) return;
 
-            handle.Volume = NormalizeVolumeGain(volume);
+            volume = NormalizeVolumeGain(volume);
+            if (handle.Volume == volume) return;
+            handle.Volume = volume;
             ApplySourceVolume(handle);
         }
 
@@ -537,23 +539,9 @@ namespace RuriKit
                 GameObject go = new("AudioSource");
                 go.transform.SetParent(_sourceRoot.transform);
                 source = go.AddComponent<AudioSource>();
+                _sourceStates.Add(source, (go, null));
             }
 
-            if (!_gainFilters.TryGetValue(source, out AudioGainFilter gainFilter) || !gainFilter)
-            {
-                gainFilter = source.GetComponent<AudioGainFilter>();
-                if (!gainFilter)
-                {
-                    gainFilter = source.gameObject.AddComponent<AudioGainFilter>();
-                }
-
-                _gainFilters[source] = gainFilter;
-            }
-
-            gainFilter.Gain = 1f;
-            source.volume = 1f;
-            source.loop = false;
-            source.spatialBlend = 0f;
             source.playOnAwake = false;
             return source;
         }
@@ -563,8 +551,8 @@ namespace RuriKit
             if (ReferenceEquals(source, null)) return;
             if (!source)
             {
-                if (_gainFilters.Remove(source, out AudioGainFilter orphanFilter) && orphanFilter)
-                    Destroy(orphanFilter.gameObject);
+                if (_sourceStates.Remove(source, out var state) && state.owner)
+                    Destroy(state.owner);
                 return;
             }
 
@@ -572,11 +560,7 @@ namespace RuriKit
             source.Stop();
             source.clip = null;
             source.loop = false;
-            source.volume = 1f;
-            if (_gainFilters.TryGetValue(source, out AudioGainFilter gainFilter) && gainFilter)
-            {
-                gainFilter.Gain = 1f;
-            }
+            SetSourceGain(source, 1f);
             source.spatialBlend = 0f;
             source.playOnAwake = false;
             source.outputAudioMixerGroup = null;
@@ -599,7 +583,7 @@ namespace RuriKit
             }
             else
             {
-                _gainFilters.Remove(source);
+                _sourceStates.Remove(source);
                 Destroy(source.gameObject);
             }
         }
@@ -730,16 +714,29 @@ namespace RuriKit
                 gain *= masterScale * (handle._isBgm ? _bgmVolume : _sfxVolume);
             }
 
-            handle._source.volume = 1f;
+            SetSourceGain(handle._source, gain);
+        }
 
-            if (_gainFilters.TryGetValue(handle._source, out AudioGainFilter gainFilter) && gainFilter)
+        private void SetSourceGain(AudioSource source, float gain)
+        {
+            // 已挂载的滤镜在复用时继续处理增益，避免切换 DSP 路径留下上一段音频。
+            var state = _sourceStates[source];
+            if (state.filter)
             {
-                gainFilter.Gain = gain;
+                state.filter.Gain = gain;
+                return;
             }
-            else
+
+            if (gain <= 1f)
             {
-                handle._source.volume = Mathf.Clamp01(gain);
+                source.volume = gain;
+                return;
             }
+
+            state.filter = state.owner.AddComponent<AudioGainFilter>();
+            state.filter.Gain = gain;
+            _sourceStates[source] = state;
+            source.volume = 1f;
         }
 
         private void RefreshAllSourceVolumes()
@@ -908,7 +905,7 @@ namespace RuriKit
             _activeHandles.Clear();
             _pendingHandles.Clear();
             _sourcePool.Clear();
-            _gainFilters.Clear();
+            _sourceStates.Clear();
             CurrentBgm = null;
         }
 

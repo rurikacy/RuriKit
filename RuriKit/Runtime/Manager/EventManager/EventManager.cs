@@ -9,7 +9,7 @@ namespace RuriKit
     /// </summary>
     public static class EventManager
     {
-        private static readonly Dictionary<Type, Delegate> _listeners = new();
+        private static readonly Dictionary<Type, (Delegate Handler, Delegate[] Snapshot)> _listeners = new();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -32,9 +32,15 @@ namespace RuriKit
         /// <param name="eventData">要传递给监听器的事件数据。</param>
         public static void FireEvent<T>(T eventData)
         {
-            if (_listeners.TryGetValue(typeof(T), out Delegate listeners))
+            if (_listeners.TryGetValue(typeof(T), out var listeners))
             {
-                foreach (Delegate listener in listeners.GetInvocationList())
+                // 订阅变化后首次派发才展开委托，嵌套派发不会修改外层正在遍历的数组。
+                if (listeners.Snapshot == null)
+                {
+                    listeners.Snapshot = listeners.Handler.GetInvocationList();
+                    _listeners[typeof(T)] = listeners;
+                }
+                foreach (Delegate listener in listeners.Snapshot)
                 {
                     try
                     {
@@ -58,14 +64,8 @@ namespace RuriKit
             if (action == null) return;
 
             Type type = typeof(T);
-            if (_listeners.TryGetValue(type, out Delegate existing))
-            {
-                _listeners[type] = Delegate.Combine(existing, action);
-            }
-            else
-            {
-                _listeners[type] = action;
-            }
+            _listeners.TryGetValue(type, out var existing);
+            _listeners[type] = (Delegate.Combine(existing.Handler, action), null);
         }
 
         /// <summary>
@@ -78,16 +78,16 @@ namespace RuriKit
             if (action == null) return;
 
             Type type = typeof(T);
-            if (!_listeners.TryGetValue(type, out Delegate existing)) return;
+            if (!_listeners.TryGetValue(type, out var existing)) return;
 
-            Delegate result = Delegate.Remove(existing, action);
+            Delegate result = Delegate.Remove(existing.Handler, action);
             if (result == null)
             {
                 _listeners.Remove(type);
             }
             else
             {
-                _listeners[type] = result;
+                _listeners[type] = (result, null);
             }
         }
     }

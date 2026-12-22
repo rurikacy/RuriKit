@@ -18,8 +18,7 @@ namespace RuriKit
         private const float FULL_INTERVAL = 3f;
 
         private static readonly object _cacheLock = new();
-        private static readonly object _flushLock = new();
-        private static readonly Dictionary<string, string> _cache = new();
+        private static readonly Dictionary<string, (Type Type, string Value)> _cache = new();
         private static readonly HashSet<string> _testStorageKeys = new();
         private static bool _isDirty;
         private static TimerHandle _flushTimerHandle;
@@ -34,6 +33,10 @@ namespace RuriKit
         ///     供测试隔离 PlayerPrefs 键；为 <c>null</c> 时使用正式键名。
         /// </summary>
         internal static string KeyPrefixForTests { get; set; }
+
+        // 测试可分别模拟写入内存和保存到磁盘失败。
+        internal static Action<string, string> SetString = PlayerPrefs.SetString;
+        internal static Action SavePrefs = PlayerPrefs.Save;
 
         /// <summary>
         ///     读取并反序列化指定键对应的数据。
@@ -98,6 +101,19 @@ namespace RuriKit
         /// <exception cref="ArgumentException"><paramref name="key" /> 为空、空字符串或仅包含空白字符。</exception>
         public static void Write<T>(string key, T value)
         {
+            if (!WriteValue(key, value)) return;
+
+            _flushTimerHandle?.Remove();
+            _flushTimerHandle = TimerManager.Instance.AddTimer(FLUSH_INTERVAL, OnFlushTimer, true);
+
+            if (_fullTimerHandle is not { IsActive: true })
+            {
+                _fullTimerHandle = TimerManager.Instance.AddTimer(FULL_INTERVAL, OnFlushTimer, true);
+            }
+        }
+
+        private static bool WriteValue<T>(string key, T value)
+        {
             ValidateKey(key);
 
             Type type = typeof(T);
@@ -105,20 +121,12 @@ namespace RuriKit
 
             lock (_cacheLock)
             {
-                if (_cache.TryGetValue(key, out string cached) && cached == serialized) return;
+                if (_cache.TryGetValue(key, out var cached) && cached == (type, serialized)) return false;
 
-                _cache[key] = serialized;
+                CommitToPlayerPrefs(GetStorageKey(key), value, type, serialized);
+                _cache[key] = (type, serialized);
                 _isDirty = true;
-            }
-
-            CommitToPlayerPrefs(GetStorageKey(key), value, type, serialized);
-
-            _flushTimerHandle?.Remove();
-            _flushTimerHandle = TimerManager.Instance.AddTimer(FLUSH_INTERVAL, OnFlushTimer, true);
-
-            if (_fullTimerHandle is not { IsActive: true })
-            {
-                _fullTimerHandle = TimerManager.Instance.AddTimer(FULL_INTERVAL, OnFullTimer, true);
+                return true;
             }
         }
 
@@ -190,14 +198,10 @@ namespace RuriKit
             lock (_cacheLock)
             {
                 _cache.Clear();
-                _isDirty = false;
+                _isDirty = true;
             }
 
-            _flushTimerHandle?.Remove();
-            _flushTimerHandle = null;
-            _fullTimerHandle?.Remove();
-            _fullTimerHandle = null;
-            PlayerPrefs.Save();
+            Flush();
         }
 
         /// <summary>
@@ -215,37 +219,27 @@ namespace RuriKit
             _fullTimerHandle?.Remove();
             _fullTimerHandle = null;
 
-            lock (_flushLock)
+            lock (_cacheLock)
             {
-                bool shouldSave;
-
-                lock (_cacheLock)
-                {
-                    shouldSave = _isDirty;
-                    _isDirty = false;
-                }
-
-                if (shouldSave)
-                {
-                    PlayerPrefs.Save();
-                }
+                if (!_isDirty) return;
+                SavePrefs();
+                _isDirty = false;
             }
         }
 
         private static void OnFlushTimer()
         {
-            _flushTimerHandle = null;
-            _fullTimerHandle?.Remove();
-            _fullTimerHandle = null;
-            Flush();
-        }
-
-        private static void OnFullTimer()
-        {
-            _fullTimerHandle = null;
-            _flushTimerHandle?.Remove();
-            _flushTimerHandle = null;
-            Flush();
+            try
+            {
+                Flush();
+            }
+            catch
+            {
+                // 只重试定时保存，显式 Save 的失败交给调用方处理。
+                if (!ManagerSingletonRuntime.IsApplicationQuitting && TimerManager.TryGetInstance(out TimerManager manager))
+                    _flushTimerHandle = manager.AddTimer(FULL_INTERVAL, OnFlushTimer, true);
+                throw;
+            }
         }
 
         private static string SerializeForCache<T>(T value, Type type)
@@ -288,19 +282,13 @@ namespace RuriKit
                 return;
             }
 
-            if (type == typeof(string))
-            {
-                PlayerPrefs.SetString(key, (string)(object)value);
-                return;
-            }
-
             if (type == typeof(bool))
             {
                 PlayerPrefs.SetInt(key, (bool)(object)value ? 1 : 0);
                 return;
             }
 
-            PlayerPrefs.SetString(key, serialized);
+            SetString(key, serialized);
         }
 
         private static void ValidateKey(string key)
@@ -321,6 +309,8 @@ namespace RuriKit
         /// </summary>
         internal static void ResetCacheForTests()
         {
+            SetString = PlayerPrefs.SetString;
+            SavePrefs = PlayerPrefs.Save;
             _flushTimerHandle?.Remove();
             _flushTimerHandle = null;
             _fullTimerHandle?.Remove();

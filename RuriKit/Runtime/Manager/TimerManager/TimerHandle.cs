@@ -14,7 +14,7 @@ namespace RuriKit
     {
         internal Action _callback;
         internal float _duration;
-        internal float _elapsed;
+        internal double _elapsed;
         internal float _interval;
         internal bool _isActive;
         internal bool _isLoop;
@@ -31,7 +31,7 @@ namespace RuriKit
         /// <summary>
         ///     获取当前周期的剩余时间，单位为秒；句柄失效时返回 0。
         /// </summary>
-        public float RemainingTime => IsActive ? Mathf.Max(0f, _duration - _elapsed) : 0f;
+        public float RemainingTime => IsActive ? Mathf.Max(0f, (float)(_duration - _elapsed)) : 0f;
 
         /// <summary>
         ///     获取用于分组管理计时器的标签；句柄失效后可能为 <c>null</c>。
@@ -46,7 +46,7 @@ namespace RuriKit
         /// <summary>
         ///     获取当前周期的归一化进度，范围为 0 到 1；句柄失效时返回 1。
         /// </summary>
-        public float Progress => IsActive && _duration > 0f ? Mathf.Clamp01(_elapsed / _duration) : 1f;
+        public float Progress => IsActive && _duration > 0f ? Mathf.Clamp01((float)(_elapsed / _duration)) : 1f;
 
         /// <summary>
         ///     获取计时器是否处于暂停状态；句柄失效时返回 <c>false</c>。

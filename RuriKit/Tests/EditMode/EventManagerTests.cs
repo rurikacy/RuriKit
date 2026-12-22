@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.TestTools.Constraints;
+using Is = NUnit.Framework.Is;
 
 namespace RuriKit.Tests.EditMode
 {
@@ -19,6 +21,36 @@ namespace RuriKit.Tests.EditMode
         public void SetUp()
         {
             EventManager.ResetStaticStateForTests();
+        }
+
+        [Test, Category("RuriKitPerformance")]
+        public void FireEvent_WithUnchangedSubscriptions_ShouldNotAllocateAfterWarmup()
+        {
+            int calls = 0;
+            EventManager.AddListener<int>(_ => calls++);
+            EventManager.AddListener<int>(_ => calls++);
+            EventManager.FireEvent(0);
+            Assert.That(() => { EventManager.FireEvent(1); }, Is.Not.AllocatingGCMemory());
+            Assert.That(calls, Is.EqualTo(4));
+        }
+
+        [Test, Category("RuriKitPerformance")]
+        public void FireEvent_NestedDispatchShouldSeeNewListenersWithoutChangingOuterDispatch()
+        {
+            List<int> calls = new();
+            Action<int> second = value => calls.Add(value + 10);
+            EventManager.AddListener<int>(value =>
+            {
+                calls.Add(value);
+                if (value != 1) return;
+                EventManager.RemoveListener(second);
+                EventManager.AddListener<int>(next => calls.Add(next + 20));
+                EventManager.FireEvent(2);
+            });
+            EventManager.AddListener(second);
+            EventManager.FireEvent(1);
+            EventManager.FireEvent(3);
+            CollectionAssert.AreEqual(new[] { 1, 2, 22, 11, 3, 23 }, calls);
         }
 
         /// <summary>

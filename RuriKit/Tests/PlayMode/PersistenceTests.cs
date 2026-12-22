@@ -44,8 +44,8 @@ namespace RuriKit.Tests.PlayMode
             JsonHelper.DeleteAll();
             JsonHelper.ResetCacheForTests();
             JsonHelper.DataDirectoryPathOverride = null;
-            PPrefsHelper.DeleteAll();
             PPrefsHelper.ResetCacheForTests();
+            PPrefsHelper.DeleteAll();
             PPrefsHelper.KeyPrefixForTests = null;
             if (Directory.Exists(_jsonDirectory))
             {
@@ -129,6 +129,100 @@ namespace RuriKit.Tests.PlayMode
             Assert.That(Path.GetFileName(expectedPath), Does.Not.Contain("用户"));
             JsonHelper.ResetCacheForTests();
             Assert.That(JsonHelper.Read(key, "missing"), Is.EqualTo("value"));
+        }
+
+        [Test, Category("RuriKitStability")]
+        public void JsonHelper_WhenStagingFails_ShouldKeepPreviousFileAndRetry()
+        {
+            JsonHelper.Write("state", 1);
+            JsonHelper.Save();
+            string path = Path.Combine(_jsonDirectory, HashKey("state") + ".json");
+            Directory.CreateDirectory(path + ".tmp");
+            JsonHelper.Write("state", 2);
+            JsonHelper.Save();
+            Assert.That(File.ReadAllText(path), Is.EqualTo("1"));
+
+            Directory.Delete(path + ".tmp");
+            TimerManager.Instance.TickForTests(0f, 3f);
+            JsonHelper.ResetCacheForTests();
+            Assert.That(JsonHelper.Read<int>("state"), Is.EqualTo(2));
+            Assert.That(File.Exists(path + ".tmp"), Is.False);
+        }
+
+        [Test, Category("RuriKitPerformance")]
+        public void ImmediateSave_ShouldFlushPendingChangesAndRetrySameValueAfterFailure()
+        {
+            TimerManager manager = TimerManager.Instance;
+            int initial = manager.AliveHandleCount;
+            PPrefsHelper.Write("pending", 42);
+            PPrefsHelper.SavePrefs = () => throw new IOException();
+            PPrefsHelper.Write("now", "value");
+            Assert.Throws<IOException>(() => PPrefsHelper.Save());
+            Assert.That(manager.AliveHandleCount, Is.EqualTo(initial));
+
+            int saves = 0;
+            PPrefsHelper.SavePrefs = () => saves++;
+            PPrefsHelper.Write("now", "value");
+            PPrefsHelper.Save();
+            PPrefsHelper.Write("now", "value");
+            PPrefsHelper.Save();
+            Assert.That(saves, Is.EqualTo(1));
+            Assert.That(PPrefsHelper.Read<int>("pending"), Is.EqualTo(42));
+            Assert.That(PPrefsHelper.Read<string>("now"), Is.EqualTo("value"));
+            manager.TickForTests(0f, 4f);
+            Assert.That(saves, Is.EqualTo(1));
+        }
+
+        [Test, Category("RuriKitStability")]
+        public void PPrefsHelper_WhenSetFails_ShouldRetrySameValue()
+        {
+            PPrefsHelper.SetString = (_, _) => throw new IOException();
+            Assert.Throws<IOException>(() => PPrefsHelper.Write("retry", "next"));
+            PPrefsHelper.SetString = PlayerPrefs.SetString;
+            PPrefsHelper.Write("retry", "next");
+            PPrefsHelper.Save();
+            Assert.That(PPrefsHelper.Read<string>("retry"), Is.EqualTo("next"));
+        }
+
+        [Test, Category("RuriKitStability")]
+        public void PPrefsHelper_WhenExplicitSaveFails_ShouldWaitForCallerRetry()
+        {
+            PPrefsHelper.Write("retry", 1);
+            PPrefsHelper.SavePrefs = () => throw new IOException();
+            Assert.Throws<IOException>(() => PPrefsHelper.Save());
+            int saves = 0;
+            PPrefsHelper.SavePrefs = () => saves++;
+            TimerManager.Instance.TickForTests(0f, 3f);
+            Assert.That(saves, Is.Zero);
+            PPrefsHelper.Save();
+            PPrefsHelper.Save();
+            Assert.That(saves, Is.EqualTo(1));
+        }
+
+        [TestCase(0.5f)]
+        [TestCase(3f)]
+        [Category("RuriKitStability")]
+        public void PPrefsHelper_WhenDelayedSaveFails_ShouldRetryOnceAfterRecovery(float delay)
+        {
+            PPrefsHelper.Write("retry", 1);
+            PPrefsHelper.SavePrefs = () => throw new IOException("PPrefs test failure");
+            LogAssert.Expect(LogType.Exception, "IOException: PPrefs test failure");
+            TimerManager.Instance.TickForTests(0f, delay);
+
+            int saves = 0;
+            PPrefsHelper.SavePrefs = () => saves++;
+            TimerManager.Instance.TickForTests(0f, 3f);
+            Assert.That(saves, Is.EqualTo(1));
+            PPrefsHelper.Save();
+            Assert.That(saves, Is.EqualTo(1));
+        }
+
+        [Test, Category("RuriKitStability")]
+        public void PPrefsHelper_WhenTypeChanges_ShouldWriteEvenIfTextMatches()
+        {
+            PPrefsHelper.Write("typed", 1);
+            PPrefsHelper.Write("typed", "1");
+            Assert.That(PPrefsHelper.Read<string>("typed"), Is.EqualTo("1"));
         }
 
         /// <summary>

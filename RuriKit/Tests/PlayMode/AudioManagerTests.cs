@@ -131,6 +131,73 @@ namespace RuriKit.Tests.PlayMode
             Assert.That(_manager.Muted, Is.True);
         }
 
+        [Test, Category("RuriKitAudioPerformance")]
+        public void NormalVolume_ShouldUseNativeGainAndRespectGroupAndMute()
+        {
+            _manager.MasterVolume = 0.5f;
+            _manager.SfxVolume = 0.75f;
+            _manager.BgmVolume = 0.25f;
+            AudioHandle sound = _manager.Play(_clip, true);
+            AudioHandle music = _manager.PlayBgm(_clip, volume: 0.8f);
+            Assert.That(sound._source.volume, Is.EqualTo(0.375f).Within(0.0001f));
+            Assert.That(music._source.volume, Is.EqualTo(0.1f).Within(0.0001f));
+            _manager.Muted = true;
+            Assert.That(sound._source.volume, Is.Zero);
+            Assert.That(music._source.volume, Is.Zero);
+            sound.SetVolume(0.4f);
+            _manager.Muted = false;
+            Assert.That(sound._source.volume, Is.EqualTo(0.15f).Within(0.0001f));
+            Assert.That(_manager.GetComponentsInChildren<AudioGainFilter>(true), Is.Empty);
+        }
+
+        [Test, Category("RuriKitAudioPerformance")]
+        public void Boost_ShouldAttachOnceAndResetBeforeSourceReuse()
+        {
+            AudioHandle sound = _manager.Play(_clip, true, 0.5f);
+            AudioSource source = sound._source;
+            Assert.That(source.GetComponent<AudioGainFilter>(), Is.Null);
+            sound.SetVolume(1.5f);
+            AudioGainFilter filter = source.GetComponent<AudioGainFilter>();
+            Assert.That(filter, Is.Not.Null);
+            AssertFilterGain(filter, 1.5f);
+            Assert.That(source.volume, Is.EqualTo(1f));
+            Assert.That(sound.Volume, Is.EqualTo(1.5f));
+            sound.SetVolume(0.25f);
+            AssertFilterGain(filter, 0.25f);
+            Assert.That(source.volume, Is.EqualTo(1f));
+            sound.SetVolume(2f);
+            sound.Stop();
+            AssertFilterGain(filter, 1f);
+            AudioHandle next = _manager.Play(_clip, true, 0.65f);
+            Assert.That(next._source, Is.SameAs(source));
+            AssertFilterGain(filter, 0.65f);
+            Assert.That(source.volume, Is.EqualTo(1f));
+            Assert.That(source.GetComponents<AudioGainFilter>(), Has.Length.EqualTo(1));
+        }
+
+        private static void AssertFilterGain(AudioGainFilter filter, float expected)
+        {
+            Assert.That(filter.enabled, Is.True);
+            float[] samples = { 0.5f, -0.5f };
+            typeof(AudioGainFilter)
+                .GetMethod("OnAudioFilterRead", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(filter, new object[] { samples, 2 });
+            Assert.That(samples, Is.EqualTo(new[] { expected * 0.5f, expected * -0.5f }));
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyedUnfilteredSource_ShouldReleaseOwnerAndHandle()
+        {
+            AudioHandle sound = _manager.Play(_clip, true);
+            GameObject owner = sound._source.gameObject;
+            Object.Destroy(sound._source);
+            yield return null;
+            yield return null;
+            yield return null;
+            Assert.That(owner == null, Is.True);
+            Assert.That(_manager.AliveHandleCount, Is.Zero);
+        }
+
         /// <summary>
         ///     验证停止后 AudioSource 被重置并再次播放时复用，而非持续新建对象。
         /// </summary>
@@ -263,16 +330,17 @@ namespace RuriKit.Tests.PlayMode
         public IEnumerator DestroyedAudioTarget_ShouldReleaseHandleAndFilterRecord()
         {
             GameObject target = new("AudioTarget");
-            AudioHandle handle = _manager.Play3D(_clip, target.transform, true);
+            AudioHandle handle = _manager.Play3D(_clip, target.transform, true, 1.5f);
+            Assert.That(handle._source.GetComponent<AudioGainFilter>(), Is.Not.Null);
             Object.Destroy(target);
             yield return null;
             yield return null;
             Assert.That(handle._manager, Is.Null);
             Assert.That(_manager.AliveHandleCount, Is.Zero);
-            var filters = (IDictionary)typeof(AudioManager)
-                .GetField("_gainFilters", BindingFlags.Instance | BindingFlags.NonPublic)
+            var states = (IDictionary)typeof(AudioManager)
+                .GetField("_sourceStates", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(_manager);
-            Assert.That(filters.Count, Is.Zero);
+            Assert.That(states.Count, Is.Zero);
         }
 
         /// <summary>

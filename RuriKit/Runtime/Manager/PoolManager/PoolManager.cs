@@ -358,6 +358,8 @@ namespace RuriKit
             if (!_poolRoots.TryGetValue(prefabId, out Transform root))
             {
                 GameObject rootGo = new($"Pool: {prefabName}");
+                // 活跃模板实例化时也要等定位和借出登记完成后才触发 OnEnable。
+                rootGo.SetActive(false);
                 rootGo.transform.SetParent(transform);
                 rootGo.transform.localPosition = Vector3.zero;
                 root = rootGo.transform;

@@ -66,6 +66,35 @@ namespace RuriKit.Tests.PlayMode
             Assert.That(timer.Progress, Is.EqualTo(1f));
         }
 
+        [TestCase(30, false)]
+        [TestCase(60, true)]
+        [Category("RuriKitStability")]
+        public void AddTimer_OneHourAtFixedFrameRate_ShouldFireOnExpectedFrame(int fps, bool unscaled)
+        {
+            int calls = 0;
+            TimerHandle timer = _manager.AddTimer(3600f, () => calls++, unscaled);
+            float dt = 1f / fps;
+            for (int frame = 1; frame < 3600 * fps; frame++)
+                _manager.TickForTests(unscaled ? 0f : dt, dt);
+
+            Assert.That(calls, Is.Zero);
+            Assert.That(timer.RemainingTime, Is.EqualTo(dt).Within(0.001f));
+            _manager.TickForTests(unscaled ? 0f : dt, dt);
+            Assert.That(calls, Is.EqualTo(1));
+        }
+
+        [Test, Category("RuriKitStability")]
+        public void AddLoopTimer_AfterLongDelay_ShouldStillAdvanceAndRepeat()
+        {
+            int calls = 0;
+            _manager.AddLoopTimer(1048580f, 1f, () => calls++);
+            _manager.TickForTests(1048576f, 1048576f);
+            for (int i = 0; i < 150; i++)
+                _manager.TickForTests(1f / 30, 1f / 30);
+
+            Assert.That(calls, Is.EqualTo(2));
+        }
+
         /// <summary>
         ///     验证循环计时器每帧最多触发一次，即使单帧跨越多个间隔。
         /// </summary>

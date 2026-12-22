@@ -2,7 +2,7 @@
   <img src="Documents/Icon.ico" alt="RuriKit" width="96" height="96" />
   <h1 align="center">RuriKit — Lightweight Unity Game Service Framework</h1>
   <p align="center">
-    <img alt="Unity" src="https://img.shields.io/badge/Unity-2021.3+-000000" />
+    <img alt="Unity 6.3" title="Tested with Unity 6000.3.24f1" src="https://img.shields.io/badge/Unity-6.3-000000" />
     <img alt="C#" src="https://img.shields.io/badge/C%23-9.0-512BD4" />
     <img alt="Newtonsoft" src="https://img.shields.io/badge/Newtonsoft.Json-3.2.2-6DB33F" />
     <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-0F766E" />

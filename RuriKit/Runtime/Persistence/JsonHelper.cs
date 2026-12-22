@@ -302,7 +302,7 @@ namespace RuriKit
                 {
                     try
                     {
-                        File.WriteAllText(GetPath(item.Key), item.Value, Encoding.UTF8);
+                        WriteJson(GetPath(item.Key), item.Value);
                     }
                     catch (Exception)
                     {
@@ -315,6 +315,22 @@ namespace RuriKit
                 {
                     ScheduleRetry();
                 }
+            }
+        }
+
+        private static void WriteJson(string path, string json)
+        {
+            // 同目录写完再替换，写入失败时保留上一份完整存档。
+            string tempPath = path + ".tmp";
+            try
+            {
+                File.WriteAllText(tempPath, json, Encoding.UTF8);
+                if (File.Exists(path)) File.Replace(tempPath, path, null);
+                else File.Move(tempPath, path);
+            }
+            finally
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
             }
         }
 

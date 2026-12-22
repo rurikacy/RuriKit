@@ -15,6 +15,33 @@ namespace RuriKit.Tests.PlayMode
         private GameObject _prefab;
         private PoolManager _manager;
 
+        [Test, Category("RuriKitStability")]
+        public void Get_ActivePrefab_ShouldEnableOnceAfterPlacementOnEachBorrow()
+        {
+            _prefab.AddComponent<PoolActivationProbe>();
+            _prefab.SetActive(true);
+            GameObject parent = new("Parent");
+            try
+            {
+                GameObject first = _manager.Get(_prefab, Vector3.up, Quaternion.identity, parent.transform);
+                PoolActivationProbe probe = first.GetComponent<PoolActivationProbe>();
+                Assert.That(probe.EnableCount, Is.EqualTo(1));
+                Assert.That(probe.ParentOnEnable, Is.SameAs(parent.transform));
+                Assert.That(probe.PositionOnEnable, Is.EqualTo(Vector3.up));
+
+                _manager.Release(first);
+                GameObject reused = _manager.Get(_prefab, Vector3.right, Quaternion.identity);
+                Assert.That(reused, Is.SameAs(first));
+                Assert.That(probe.EnableCount, Is.EqualTo(2));
+                Assert.That(probe.ParentOnEnable, Is.Null);
+                Assert.That(probe.PositionOnEnable, Is.EqualTo(Vector3.right));
+            }
+            finally
+            {
+                Object.DestroyImmediate(parent);
+            }
+        }
+
         /// <summary>
         ///     创建隔离对象池管理器和源对象。
         /// </summary>
